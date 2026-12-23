@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocCraft — Quét Ảnh, PDF &amp; Chỉnh Sửa Đúng Mẫu Chữ</title>
+  <meta name="description" content="Ứng dụng quét ảnh và PDF, tự động nhận diện font chữ, màu sắc, kích thước và cho phép chỉnh sửa nội dung trực tiếp khớp đúng mẫu chữ gốc." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f5c6e' stroke-width='2'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cpath d='M9 15h6'/%3E%3Cpath d='M12 12v6'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Studio Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" id="brand-home" title="Về màn hình tải tài liệu">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <path d="M9 15h6"/>
+            <path d="M12 12v6"/>
+          </svg>
+          <span class="brand-name">DocCraft</span>
+        </div>
+        <div class="divider-v"></div>
+        <label class="btn btn-secondary btn-sm file-trigger" for="file-input" id="btn-upload-top" title="Tải ảnh hoặc PDF mới">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span>Tải file</span>
+        </label>
+        <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff" hidden />
+
+        <select id="ocr-lang" class="select-sm" title="Ngôn ngữ nhận diện OCR">
+          <option value="vie+eng" selected>Việt + Anh</option>
+          <option value="vie">Tiếng Việt</option>
+          <option value="eng">English</option>
+        </select>
+
+        <span id="doc-filename" class="doc-filename hidden"></span>
+      </div>
+
+      <!-- Center Tool Modes (visible when document loaded) -->
+      <div id="editor-tools" class="topbar-center hidden">
+        <div class="segmented" role="group" aria-label="Chế độ công cụ">
+          <button id="mode-select" class="seg-btn active" data-mode="select" title="Chọn và sửa các khối chữ đã quét">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>
+            </svg>
+            <span>Sửa chữ</span>
+          </button>
+          <button id="mode-region" class="seg-btn" data-mode="region" title="Khoanh vùng bất kỳ trên tài liệu để quét & khớp mẫu chữ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="4 3"/>
+            </svg>
+            <span>Khoanh vùng</span>
+          </button>
+          <button id="mode-add" class="seg-btn" data-mode="add" title="Nhấp vào vị trí bất kỳ để thêm văn bản mới">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+              <circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>
+            </svg>
+            <span>Thêm chữ</span>
+          </button>
+        </div>
+
+        <button id="btn-compare" class="btn btn-ghost btn-sm" title="Bật/tắt để so sánh với tài liệu gốc">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+          <span>Bản gốc</span>
+        </button>
+
+        <button id="btn-boxes" class="btn btn-ghost btn-sm active-toggle" title="Hiện/ẩn khung nhận diện chữ">
+          <span>Khung</span>
+        </button>
+      </div>
+
+      <!-- Right Actions -->
+      <div id="export-actions" class="topbar-right hidden">
+        <div class="zoom-group">
+          <button id="zoom-out" class="icon-btn" title="Thu nhỏ">−</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="zoom-in" class="icon-btn" title="Phóng to">+</button>
+          <button id="zoom-fit" class="icon-btn" title="Vừa khung hình">⊡</button>
+        </div>
+        <div class="divider-v"></div>
+        <button id="btn-export-png" class="btn btn-secondary btn-sm">Xuất PNG</button>
+        <button id="btn-export-pdf" class="btn btn-primary btn-sm">Xuất PDF</button>
+      </div>
+    </header>
+
+    <!-- Welcome / Upload View -->
+    <main id="welcome-view" class="welcome-view">
+      <div class="welcome-container">
+        <div class="welcome-header">
+          <h1>Quét ảnh, PDF và sửa chữ khớp đúng mẫu gốc</h1>
+          <p class="welcome-subtitle">
+            Tự động trích xuất văn bản tiếng Việt &amp; tiếng Anh, nhận diện chính xác phông chữ, kích thước, màu mực và xóa nền thông minh ngay trên tài liệu.
+          </p>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <div class="dropzone-icon">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="8" y="6" width="32" height="36" rx="4"/>
+              <path d="M16 18h16M16 25h12M16 32h8"/>
+              <circle cx="35" cy="35" r="9" fill="#ffffff" stroke="currentColor"/>
+              <path d="M35 31v8M31 35h8"/>
+            </svg>
+          </div>
+          <div class="dropzone-title">Kéo thả file ảnh hoặc PDF vào đây</div>
+          <div class="dropzone-hint">Hỗ trợ PDF (nhiều trang), PNG, JPG, WebP — xử lý trực tiếp, giữ nguyên bố cục gốc</div>
+          <label class="btn btn-primary" for="file-input" id="btn-choose-file">Chọn tệp từ máy</label>
+        </div>
+
+        <div class="sample-row">
+          <span class="sample-label">Hoặc trải nghiệm nhanh:</span>
+          <button id="btn-sample-pdf" class="btn btn-secondary btn-sm">
+            Mở PDF mẫu (Khớp font gốc)
+          </button>
+          <button id="btn-sample-img" class="btn btn-secondary btn-sm">
+            Mở ảnh Scan mẫu (Quét OCR)
+          </button>
+        </div>
+
+        <div class="workflow-steps">
+          <div class="wf-item">
+            <span class="wf-num">01</span>
+            <div>
+              <strong>Quét &amp; Phân tích mẫu chữ</strong>
+              <p>Đọc trực tiếp metadata font từ PDF hoặc dùng OCR + thị giác máy tính cho ảnh scan.</p>
+            </div>
+          </div>
+          <div class="wf-item">
+            <span class="wf-num">02</span>
+            <div>
+              <strong>Chỉnh sửa trực tiếp tại chỗ</strong>
+              <p>Nhấp vào bất kỳ dòng chữ nào để sửa nội dung, hoặc khoanh vùng thủ công để khớp mẫu.</p>
+            </div>
+          </div>
+          <div class="wf-item">
+            <span class="wf-num">03</span>
+            <div>
+              <strong>Xóa nền thông minh &amp; Xuất file</strong>
+              <p>Tự động nội suy nền giấy và xuất lại file PNG, JPG hoặc PDF sắc nét như bản gốc.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Main 3-Pane Editor Workspace -->
+    <main id="workspace-view" class="workspace hidden">
+      <!-- Left Panel: Pages & Detected Text Blocks -->
+      <aside class="sidebar-left">
+        <div id="pages-section" class="panel-section hidden">
+          <div class="panel-title-row">
+            <span class="panel-title">Trang tài liệu</span>
+            <span id="page-counter" class="badge-muted">1 / 1</span>
+          </div>
+          <div id="page-list" class="page-strip"></div>
+        </div>
+
+        <div class="panel-section flex-grow">
+          <div class="panel-title-row">
+            <span class="panel-title">Văn bản đã quét</span>
+            <span id="block-count" class="badge-muted">0</span>
+          </div>
+          <div class="search-row">
+            <input id="block-search" type="text" class="input-sm" placeholder="Tìm chữ trên trang..." />
+          </div>
+          <div class="filter-tabs">
+            <button id="filter-all" class="filter-tab active" data-filter="all">Tất cả</button>
+            <button id="filter-edited" class="filter-tab" data-filter="edited">Đã sửa (<span id="edited-count">0</span>)</button>
+          </div>
+          <div id="block-list" class="block-list"></div>
+          <div class="sidebar-footer">
+            <div class="deskew-box">
+              <div class="panel-title-row">
+                <span class="panel-title">Ảnh bị nghiêng</span>
+                <span id="page-angle-val" class="badge-muted">0°</span>
+              </div>
+              <div class="deskew-btn-row">
+                <button id="btn-auto-deskew" class="btn btn-primary btn-xs" title="Tự động đo góc nghiêng và căn thẳng trang">Căn thẳng tự động</button>
+                <button id="btn-rot-ccw" class="btn btn-secondary btn-xs" title="Xoay trái 90°">↺ 90°</button>
+                <button id="btn-rot-cw" class="btn btn-secondary btn-xs" title="Xoay phải 90°">↻ 90°</button>
+              </div>
+              <div class="deskew-fine-row">
+                <input id="page-angle-slider" type="range" min="-25" max="25" step="0.5" value="0" title="Tinh chỉnh góc xoay trang" />
+                <button id="btn-apply-angle" class="btn btn-secondary btn-xs">Xoay</button>
+              </div>
+            </div>
+            <button id="btn-rescan-ocr" class="btn btn-secondary btn-sm full-width">
+              Quét lại trang bằng OCR
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center Interactive Document Canvas -->
+      <section id="stage-scroll" class="stage-scroll">
+        <div id="stage-wrapper" class="stage-wrapper">
+          <div id="canvas-stack" class="canvas-stack">
+            <canvas id="base-canvas"></canvas>
+            <canvas id="overlay-canvas"></canvas>
+            <div id="region-marquee" class="region-marquee hidden"></div>
+          </div>
+        </div>
+        <div id="stage-hint" class="stage-hint">
+          Nhấp vào bất kỳ dòng chữ nào để chỉnh sửa • Kéo khối đã chọn để di chuyển vị trí
+        </div>
+      </section>
+
+      <!-- Right Panel: Style-Matched Inspector -->
+      <aside class="sidebar-right">
+        <div id="inspector-empty" class="inspector-empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="36" height="36">
+            <path d="M12 20h9"/>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+          </svg>
+          <h3>Chọn một dòng chữ để sửa</h3>
+          <p>Nhấp trực tiếp vào chữ trên tài liệu, chọn từ danh sách bên trái, hoặc dùng công cụ <strong>Khoanh vùng quét</strong>.</p>
+        </div>
+
+        <div id="inspector-content" class="inspector-content hidden">
+          <div class="inspector-header">
+            <div>
+              <div class="panel-title">Chỉnh sửa khối chữ</div>
+              <div id="style-match-meta" class="match-meta">Khớp mẫu tự động</div>
+            </div>
+            <button id="btn-revert-block" class="btn btn-ghost btn-xs" title="Khôi phục nội dung và kiểu gốc">Khôi phục</button>
+          </div>
+
+          <!-- Text Content -->
+          <div class="field-group">
+            <label class="field-label" for="edit-text">Nội dung chữ</label>
+            <textarea id="edit-text" class="textarea-main" rows="3" placeholder="Nhập nội dung mới..."></textarea>
+          </div>
+
+          <!-- Typography Controls -->
+          <div class="field-group">
+            <div class="field-label-row">
+              <span class="field-label">Mẫu chữ &amp; Kiểu dáng</span>
+              <span id="detected-font-pill" class="pill-info"></span>
+            </div>
+
+            <select id="edit-font-family" class="select-full"></select>
+
+            <div class="control-grid-2">
+              <div>
+                <label class="mini-label" for="edit-font-size">Cỡ chữ (px)</label>
+                <div class="num-stepper">
+                  <button type="button" id="size-dec" class="step-btn">−</button>
+                  <input id="edit-font-size" type="number" min="6" max="200" step="1" class="input-num" />
+                  <button type="button" id="size-inc" class="step-btn">+</button>
+                </div>
+              </div>
+              <div>
+                <label class="mini-label" for="edit-color">Màu chữ</label>
+                <div class="color-field">
+                  <input id="edit-color" type="color" class="color-swatch" />
+                  <input id="edit-color-hex" type="text" class="input-hex" maxlength="7" />
+                </div>
+              </div>
+            </div>
+
+            <div class="style-toggles">
+              <button type="button" id="toggle-bold" class="toggle-btn" title="In đậm"><strong>B</strong></button>
+              <button type="button" id="toggle-italic" class="toggle-btn" title="In nghiêng"><em>I</em></button>
+              <button type="button" id="toggle-underline" class="toggle-btn" title="Gạch chân"><u>U</u></button>
+              <div class="divider-v small"></div>
+              <button type="button" id="align-left" class="toggle-btn" data-align="left" title="Căn trái">⫣</button>
+              <button type="button" id="align-center" class="toggle-btn" data-align="center" title="Căn giữa">⫤</button>
+              <button type="button" id="align-right" class="toggle-btn" data-align="right" title="Căn phải">⫥</button>
+            </div>
+
+            <div class="slider-row">
+              <label class="mini-label" for="edit-letter-spacing">Giãn chữ: <span id="val-spacing">0</span>px</label>
+              <input id="edit-letter-spacing" type="range" min="-4" max="16" step="0.5" value="0" />
+            </div>
+            <div class="slider-row">
+              <label class="mini-label" for="edit-line-height">Giãn dòng: <span id="val-line-height">1.2</span></label>
+              <input id="edit-line-height" type="range" min="0.9" max="2.2" step="0.05" value="1.2" />
+            </div>
+          </div>
+
+          <!-- Background Erasing -->
+          <div class="field-group">
+            <span class="field-label">Xử lý nền chữ cũ</span>
+            <select id="edit-bg-mode" class="select-full">
+              <option value="inpaint">Xóa nền thông minh (Inpaint giữ texture)</option>
+              <option value="solid">Phủ màu nền tự động lấy mẫu</option>
+              <option value="transparent">Không xóa nền (Chữ trong suốt)</option>
+            </select>
+
+            <div class="control-grid-2">
+              <div>
+                <label class="mini-label" for="edit-bg-color">Màu nền gốc</label>
+                <div class="color-field">
+                  <input id="edit-bg-color" type="color" class="color-swatch" />
+                  <input id="edit-bg-hex" type="text" class="input-hex" maxlength="7" />
+                </div>
+              </div>
+              <div>
+                <label class="mini-label" for="edit-opacity">Độ đậm: <span id="val-opacity">100</span>%</label>
+                <input id="edit-opacity" type="range" min="10" max="100" step="1" value="100" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Position & Angle Fine-Tune -->
+          <div class="field-group">
+            <span class="field-label">Vị trí &amp; Góc nghiêng chữ</span>
+            <div class="control-grid-2">
+              <div class="nudge-field">
+                <span class="mini-label">Ngang (X)</span>
+                <input id="edit-offset-x" type="number" step="1" class="input-num" value="0" />
+              </div>
+              <div class="nudge-field">
+                <span class="mini-label">Dọc (Y)</span>
+                <input id="edit-offset-y" type="number" step="1" class="input-num" value="0" />
+              </div>
+            </div>
+            <div class="slider-row">
+              <label class="mini-label" for="edit-rotation">Xoay chữ: <span id="val-rotation">0</span>°</label>
+              <input id="edit-rotation" type="range" min="-45" max="45" step="0.5" value="0" />
+            </div>
+          </div>
+
+          <div class="inspector-footer">
+            <button id="btn-render-preview" class="btn btn-secondary btn-sm full-width" title="Xem kết xuất thực tế với thuật toán xóa nền OpenCV Inpaint">
+              Xem trước kết xuất Inpaint thực tế
+            </button>
+            <button id="btn-delete-block" class="btn btn-danger btn-sm full-width">
+              Xóa dòng chữ này khỏi tài liệu
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay hidden">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <div id="loading-text" class="loading-text">Đang quét tài liệu &amp; phân tích mẫu chữ...</div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

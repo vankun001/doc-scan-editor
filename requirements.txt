@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+pymupdf
+pytesseract
+pillow
+numpy
+opencv-python-headless
+pyinstaller
