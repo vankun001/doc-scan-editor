@@ -47,6 +47,109 @@ jobs:
             launcher.py
         shell: cmd
 
+      - name: Smoke-test built DocCraft.exe (Vietnamese filename PNG & PDF export)
+        shell: pwsh
+        run: |
+          $env:DOCCRAFT_NO_BROWSER = "1"
+          $env:DOCCRAFT_PORT = "18088"
+          $proc = Start-Process -FilePath ".\dist\DocCraft.exe" -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $resp = Invoke-WebRequest -Uri "http://127.0.0.1:18088/api/health" -TimeoutSec 2 -UseBasicParsing
+                if ($resp.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              if ($proc.HasExited) { throw "DocCraft.exe exited prematurely with code $($proc.ExitCode)" }
+            }
+            if (-not $ready) { throw "DocCraft.exe did not become healthy within 60s" }
+
+            $testScript = Join-Path $env:TEMP "doccraft_smoke_test.py"
+            $pyLines = @'
+          import io, json, urllib.request
+          from PIL import Image, ImageDraw
+
+          base = "http://127.0.0.1:18088"
+          img = Image.new("RGB", (480, 180), (255, 255, 255))
+          draw = ImageDraw.Draw(img)
+          draw.text((24, 60), "DOC CRAFT TEST 2026", fill=(15, 23, 42))
+          buf = io.BytesIO()
+          img.save(buf, format="PNG")
+          png_data = buf.getvalue()
+
+          boundary = "----DocCraftBoundary7MA4YWxkTrZu0gW"
+          filename = "Hóa đơn — Ảnh chụp (mẫu).png"
+          body = (
+              f"--{boundary}\r\n"
+              f'Content-Disposition: form-data; name="lang"\r\n\r\nvie+eng\r\n'
+              f"--{boundary}\r\n"
+              f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+              f"Content-Type: image/png\r\n\r\n"
+          ).encode("utf-8") + png_data + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+          req = urllib.request.Request(
+              base + "/api/documents/upload",
+              data=body,
+              headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              assert resp.status == 200, resp.status
+              doc = json.loads(resp.read().decode("utf-8"))
+
+          doc_id = doc["docId"]
+          blocks = doc["blocks"] or [{
+              "id": "b1", "page": 0, "x": 20, "y": 50, "w": 260, "h": 36,
+              "text": "Hóa đơn đã chỉnh sửa", "fontFamily": "Liberation Sans",
+              "fontSize": 24, "color": "#164e63", "bgColor": "#ffffff",
+              "bgMode": "inpaint", "rotation": 4.5, "modified": True,
+          }]
+          blocks[0]["text"] = "Hóa đơn đã chỉnh sửa (tiếng Việt)"
+          blocks[0]["rotation"] = 4.5
+          blocks[0]["modified"] = True
+
+          for fmt, magic in [("png", b"\x89PNG"), ("pdf", b"%PDF-")]:
+              payload = json.dumps({"format": fmt, "page": 0, "blocks": blocks}).encode("utf-8")
+              preq = urllib.request.Request(
+                  f"{base}/api/documents/{doc_id}/prepare-export",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(preq, timeout=30) as presp:
+                  assert presp.status == 200
+                  info = json.loads(presp.read().decode("utf-8"))
+              with urllib.request.urlopen(base + info["downloadUrl"], timeout=30) as dresp:
+                  assert dresp.status == 200
+                  cd = dresp.headers.get("Content-Disposition", "")
+                  cd.encode("latin-1")
+                  assert "filename*=UTF-8''" in cd, cd
+                  data = dresp.read()
+                  assert data.startswith(magic), f"Bad {fmt} magic from download"
+
+              ereq = urllib.request.Request(
+                  f"{base}/api/documents/{doc_id}/export",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(ereq, timeout=30) as eresp:
+                  assert eresp.status == 200
+                  data = eresp.read()
+                  assert data.startswith(magic), f"Bad {fmt} magic from direct export"
+
+          print("WINDOWS EXE SMOKE TEST PASSED")
+          '@
+            Set-Content -Path $testScript -Value $pyLines -Encoding UTF8
+            python $testScript
+            if ($LASTEXITCODE -ne 0) { throw "Smoke test script failed with exit code $LASTEXITCODE" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              taskkill /F /T /PID $proc.Id | Out-Null
+            }
+          }
+
       - name: Upload DocCraft.exe artifact
         uses: actions/upload-artifact@v4
         with:

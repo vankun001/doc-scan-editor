@@ -2,7 +2,7 @@ import os
 import uuid
 from typing import Any, Dict, List, Tuple
 
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 import numpy as np
 import pytesseract
 from PIL import Image, ImageDraw, ImageFont
@@ -259,6 +259,7 @@ def analyze_custom_region(
         "opacity": 1.0,
         "offsetX": 0,
         "offsetY": 0,
+        "rotation": 0.0,
         "source": "custom_region",
         "confidence": 90 if ocr_text else 100,
         "modified": True,
@@ -266,6 +267,19 @@ def analyze_custom_region(
         "isCustom": True,
         "eraseOriginal": bool(ocr_text),
     }
+
+
+def _load_font(family: str, size: int, bold: bool = False, italic: bool = False):
+    path = resolve_font_path(family, bold=bold, italic=italic)
+    if path:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            pass
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
 
 
 def generate_sample_document(output_path: str, kind: str = "image") -> str:
@@ -278,11 +292,11 @@ def generate_sample_document(output_path: str, kind: str = "image") -> str:
     img = Image.new("RGB", (W, H), (252, 251, 248))
     draw = ImageDraw.Draw(img)
 
-    f_serif_b = lambda sz: ImageFont.truetype(resolve_font_path("Liberation Serif", bold=True), sz)
-    f_serif_i = lambda sz: ImageFont.truetype(resolve_font_path("Liberation Serif", italic=True), sz)
-    f_sans = lambda sz: ImageFont.truetype(resolve_font_path("Liberation Sans"), sz)
-    f_sans_b = lambda sz: ImageFont.truetype(resolve_font_path("Liberation Sans", bold=True), sz)
-    f_mono = lambda sz: ImageFont.truetype(resolve_font_path("Liberation Mono", bold=True), sz)
+    f_serif_b = lambda sz: _load_font("Liberation Serif", sz, bold=True)
+    f_serif_i = lambda sz: _load_font("Liberation Serif", sz, italic=True)
+    f_sans = lambda sz: _load_font("Liberation Sans", sz)
+    f_sans_b = lambda sz: _load_font("Liberation Sans", sz, bold=True)
+    f_mono = lambda sz: _load_font("Liberation Mono", sz, bold=True)
 
     # Top accent bar
     draw.rectangle([0, 0, W, 18], fill=(22, 78, 99))

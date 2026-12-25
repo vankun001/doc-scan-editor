@@ -22,6 +22,20 @@ def hex_to_rgb(hex_str: str) -> Tuple[int, int, int]:
         return (17, 17, 17)
 
 
+def _safe_float(d: Dict[str, Any], key: str, default: float) -> float:
+    val = d.get(key, default)
+    if val is None or val == "":
+        return float(default)
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _safe_int(d: Dict[str, Any], key: str, default: int) -> int:
+    return int(round(_safe_float(d, key, float(default))))
+
+
 def sample_background_rgb(img_rgb: np.ndarray, x: int, y: int, w: int, h: int) -> Tuple[int, int, int]:
     """Sample a 3px border ring around a bounding box to estimate the local paper/background color."""
     H, W = img_rgb.shape[:2]
@@ -340,9 +354,13 @@ def _draw_text_with_spacing(
         width = max(0.0, cursor - x - letter_spacing)
 
     if underline and width > 0:
-        ascent, descent = font.getmetrics()
+        if hasattr(font, "getmetrics"):
+            ascent, descent = font.getmetrics()
+        else:
+            ascent, descent = getattr(font, "size", 16), 2
+        fsize = getattr(font, "size", 16)
         uy = y + ascent + max(1, int(round(descent * 0.25)))
-        thickness = max(1, int(round(font.size / 14.0)))
+        thickness = max(1, int(round(fsize / 14.0)))
         draw.line([(x, uy), (x + width, uy)], fill=fill, width=thickness)
 
     return width
@@ -350,7 +368,8 @@ def _draw_text_with_spacing(
 
 def render_edited_page(base_image_path: str, blocks: List[Dict[str, Any]]) -> Image.Image:
     """Apply all edited/added text blocks (including rotated blocks) onto the base page image."""
-    base_img = Image.open(base_image_path).convert("RGB")
+    with Image.open(base_image_path) as im:
+        base_img = im.convert("RGB")
     img_np = np.array(base_img)
 
     # Pass 1: Erase backgrounds for all edited/deleted blocks
@@ -360,13 +379,13 @@ def render_edited_page(base_image_path: str, blocks: List[Dict[str, Any]]) -> Im
         if blk.get("isCustom") and not blk.get("eraseOriginal"):
             continue
 
-        x = int(round(blk.get("x", 0)))
-        y = int(round(blk.get("y", 0)))
-        w = int(round(blk.get("w", 10)))
-        h = int(round(blk.get("h", 10)))
-        rotation = float(blk.get("rotation", 0.0))
-        bg_mode = blk.get("bgMode", "inpaint")
-        bg_rgb = hex_to_rgb(blk.get("bgColor", "#ffffff"))
+        x = _safe_int(blk, "x", 0)
+        y = _safe_int(blk, "y", 0)
+        w = max(1, _safe_int(blk, "w", 10))
+        h = max(1, _safe_int(blk, "h", 10))
+        rotation = _safe_float(blk, "rotation", 0.0)
+        bg_mode = blk.get("bgMode") or "inpaint"
+        bg_rgb = hex_to_rgb(blk.get("bgColor") or "#ffffff")
 
         if bg_mode == "inpaint":
             _inpaint_region(img_np, x, y, w, h, bg_rgb, rotation=rotation)
@@ -393,33 +412,39 @@ def render_edited_page(base_image_path: str, blocks: List[Dict[str, Any]]) -> Im
         if not blk.get("modified") and not blk.get("isCustom"):
             continue
 
-        text = blk.get("text", "")
+        text = blk.get("text") or ""
         if not text:
             continue
 
-        x = float(blk.get("x", 0)) + float(blk.get("offsetX", 0))
-        y = float(blk.get("y", 0)) + float(blk.get("offsetY", 0))
-        w = float(blk.get("w", 100))
-        h = float(blk.get("h", 20))
-        rotation = float(blk.get("rotation", 0.0))
+        x = _safe_float(blk, "x", 0.0) + _safe_float(blk, "offsetX", 0.0)
+        y = _safe_float(blk, "y", 0.0) + _safe_float(blk, "offsetY", 0.0)
+        w = max(1.0, _safe_float(blk, "w", 100.0))
+        h = max(1.0, _safe_float(blk, "h", 20.0))
+        rotation = _safe_float(blk, "rotation", 0.0)
 
-        font_family = blk.get("fontFamily", "Liberation Sans")
-        font_size = max(6, int(round(float(blk.get("fontSize", 16)))))
+        font_family = blk.get("fontFamily") or "Liberation Sans"
+        font_size = max(6, int(round(_safe_float(blk, "fontSize", 16.0))))
         bold = bool(blk.get("bold", False))
         italic = bool(blk.get("italic", False))
         underline = bool(blk.get("underline", False))
-        align = blk.get("align", "left")
-        letter_spacing = float(blk.get("letterSpacing", 0.0))
-        line_height = float(blk.get("lineHeight", 1.2))
-        opacity = max(0.0, min(1.0, float(blk.get("opacity", 1.0))))
-        r, g, b = hex_to_rgb(blk.get("color", "#111111"))
+        align = blk.get("align") or "left"
+        letter_spacing = _safe_float(blk, "letterSpacing", 0.0)
+        line_height = max(0.5, _safe_float(blk, "lineHeight", 1.2))
+        opacity = max(0.0, min(1.0, _safe_float(blk, "opacity", 1.0)))
+        r, g, b = hex_to_rgb(blk.get("color") or "#111111")
         fill = (r, g, b, int(round(opacity * 255)))
 
         font_path = resolve_font_path(font_family, bold=bold, italic=italic)
         try:
-            font = ImageFont.truetype(font_path, font_size) if font_path else ImageFont.load_default()
+            if font_path:
+                font = ImageFont.truetype(font_path, font_size)
+            else:
+                font = ImageFont.load_default(size=font_size)
         except Exception:
-            font = ImageFont.load_default()
+            try:
+                font = ImageFont.load_default(size=font_size)
+            except Exception:
+                font = ImageFont.load_default()
 
         lines = text.split("\n")
 
@@ -501,13 +526,22 @@ def render_edited_page(base_image_path: str, blocks: List[Dict[str, Any]]) -> Im
 
             # PIL rotate is counter-clockwise; negate so positive rotation matches CSS/Canvas clockwise degrees
             rot_layer = txt_layer.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
-            # Align centers: local block center was at (pad_x + w/2, pad_y + h/2) -> paste around (x + w/2, y + h/2)
-            # Because expand=True rotates around image center (local_w/2, local_h/2), offset accordingly:
             orig_cx_in_page = x + (local_w / 2.0) - pad_x
             orig_cy_in_page = y + (local_h / 2.0) - pad_y
             paste_x = int(round(orig_cx_in_page - rot_layer.width / 2.0))
             paste_y = int(round(orig_cy_in_page - rot_layer.height / 2.0))
-            overlay.alpha_composite(rot_layer, (paste_x, paste_y))
+
+            src_x = max(0, -paste_x)
+            src_y = max(0, -paste_y)
+            dst_x = max(0, paste_x)
+            dst_y = max(0, paste_y)
+            if (
+                dst_x < overlay.width
+                and dst_y < overlay.height
+                and src_x < rot_layer.width
+                and src_y < rot_layer.height
+            ):
+                overlay.alpha_composite(rot_layer, dest=(dst_x, dst_y), source=(src_x, src_y))
 
     result = Image.alpha_composite(composed, overlay).convert("RGB")
     return result

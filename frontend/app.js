@@ -102,11 +102,33 @@
   };
 
   let toastTimer = null;
-  function showToast(msg) {
-    els.toast.textContent = msg;
+  function showToast(msg, opts = {}) {
+    const {
+      isError = false,
+      duration = 3500,
+      actionLabel = null,
+      actionHref = null,
+      actionDownload = null,
+    } = opts;
+    els.toast.innerHTML = "";
+    const textSpan = document.createElement("span");
+    textSpan.textContent = msg;
+    els.toast.appendChild(textSpan);
+
+    if (actionLabel && actionHref) {
+      const link = document.createElement("a");
+      link.href = actionHref;
+      link.textContent = actionLabel;
+      link.className = "toast-action";
+      if (actionDownload) link.download = actionDownload;
+      link.rel = "noopener";
+      els.toast.appendChild(link);
+    }
+
+    els.toast.classList.toggle("toast-error", Boolean(isError));
     els.toast.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.add("hidden"), 3200);
+    toastTimer = setTimeout(() => els.toast.classList.add("hidden"), duration);
   }
 
   function setLoading(active, text = "Đang xử lý...") {
@@ -726,6 +748,19 @@
     els.regionMarquee.classList.remove("hidden");
   }
 
+  async function readErrorDetail(res, fallbackMsg) {
+    try {
+      const data = await res.json();
+      if (data && data.detail) return String(data.detail);
+    } catch (_) {
+      try {
+        const txt = (await res.text()).trim();
+        if (txt) return `${fallbackMsg} (HTTP ${res.status}): ${txt.slice(0, 140)}`;
+      } catch (_) {}
+    }
+    return `${fallbackMsg} (HTTP ${res.status})`;
+  }
+
   async function analyzeCustomRegion(x, y, w, h) {
     setLoading(true, "Đang quét vùng đã chọn & khớp mẫu chữ...");
     try {
@@ -741,14 +776,14 @@
           lang: els.ocrLang.value,
         }),
       });
-      if (!res.ok) throw new Error("Không thể phân tích vùng đã chọn");
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Không thể phân tích vùng đã chọn"));
       const data = await res.json();
       state.doc.blocks.push(data.block);
       setToolMode("select");
       selectBlock(data.block.id, true);
       showToast("Đã nhận diện mẫu chữ cho vùng vừa khoanh.");
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, { isError: true, duration: 7000 });
     } finally {
       setLoading(false);
     }
@@ -779,6 +814,7 @@
       opacity: 1,
       offsetX: 0,
       offsetY: 0,
+      rotation: 0,
       source: "custom_region",
       confidence: 100,
       modified: true,
@@ -822,7 +858,7 @@
           blocks: state.doc.blocks,
         }),
       });
-      if (!res.ok) throw new Error("Lỗi kết xuất xem trước");
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Lỗi kết xuất xem trước"));
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const img = new Image();
@@ -834,18 +870,18 @@
       };
       img.src = url;
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, { isError: true, duration: 7000 });
     } finally {
       setLoading(false);
     }
   }
 
-  // Export PNG / PDF
+  // Export PNG / PDF via 2-step prepare + direct GET download URL
   async function exportDocument(format) {
     if (!state.doc) return;
     setLoading(true, format === "pdf" ? "Đang xuất file PDF..." : "Đang xuất ảnh PNG sắc nét...");
     try {
-      const res = await fetch(`/api/documents/${state.doc.docId}/export`, {
+      const res = await fetch(`/api/documents/${state.doc.docId}/prepare-export`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -854,24 +890,28 @@
           blocks: state.doc.blocks,
         }),
       });
-      if (!res.ok) throw new Error("Xuất tài liệu thất bại");
-      const blob = await res.blob();
-      const baseName = state.doc.filename.replace(/\.[^/.]+$/, "");
-      const filename =
-        format === "pdf"
-          ? `${baseName}_edited.pdf`
-          : `${baseName}_edited_p${state.currentPage + 1}.png`;
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Xuất tài liệu thất bại"));
+      const data = await res.json();
+      const downloadUrl = data.downloadUrl;
+      const filename = data.filename || (format === "pdf" ? "document_edited.pdf" : "document_edited.png");
+      const sizeKb = Math.max(1, Math.round((Number(data.sizeBytes) || 0) / 1024));
 
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = downloadUrl;
       a.download = filename;
+      a.style.display = "none";
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      showToast(`Đã tải xuống ${filename}`);
+
+      showToast(`Đã xuất ${filename} (${sizeKb} KB)`, {
+        duration: 12000,
+        actionLabel: "Tải lại file",
+        actionHref: downloadUrl,
+        actionDownload: filename,
+      });
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message || "Xuất tài liệu thất bại", { isError: true, duration: 7000 });
     } finally {
       setLoading(false);
     }
@@ -887,7 +927,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ page: state.currentPage, lang: els.ocrLang.value }),
       });
-      if (!res.ok) throw new Error("Quét lại OCR thất bại");
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Quét lại OCR thất bại"));
       const data = await res.json();
       state.doc.blocks = state.doc.blocks
         .filter((b) => b.page !== state.currentPage)
@@ -899,7 +939,7 @@
       drawStage();
       showToast(`Đã quét OCR mới: tìm thấy ${data.blocks.length} khối chữ.`);
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, { isError: true, duration: 7000 });
     } finally {
       setLoading(false);
     }
@@ -925,7 +965,7 @@
           lang: els.ocrLang.value,
         }),
       });
-      if (!res.ok) throw new Error("Không thể xoay trang");
+      if (!res.ok) throw new Error(await readErrorDetail(res, "Không thể xoay trang"));
       const data = await res.json();
 
       const pMeta = getPageMeta();
@@ -952,7 +992,7 @@
         showToast(`Đã xoay trang ${data.appliedAngle}° và quét lại ${data.blocks.length} khối chữ.`);
       }
     } catch (err) {
-      showToast(err.message);
+      showToast(err.message, { isError: true, duration: 7000 });
     } finally {
       setLoading(false);
     }

@@ -67,12 +67,34 @@ def discover_fonts() -> Dict[str, Dict[str, str]]:
                 "regular": "tahoma.ttf",
                 "bold": "tahomabd.ttf",
             },
+            "Liberation Sans Alt": {
+                "regular": "calibri.ttf",
+                "bold": "calibrib.ttf",
+                "italic": "calibrii.ttf",
+                "bold_italic": "calibriz.ttf",
+            },
+            "DejaVu Sans Alt": {
+                "regular": "verdana.ttf",
+                "bold": "verdanab.ttf",
+                "italic": "verdanai.ttf",
+                "bold_italic": "verdanaz.ttf",
+            },
         }
         for fam, variants in win_map.items():
+            target_fam = "Liberation Sans" if fam == "Liberation Sans Alt" else "DejaVu Sans" if fam == "DejaVu Sans Alt" else fam
+            if target_fam in found and found[target_fam]:
+                continue
             for var_key, fname in variants.items():
                 full = os.path.join(win_fonts, fname)
                 if os.path.exists(full):
-                    found.setdefault(fam, {})[var_key] = full
+                    found.setdefault(target_fam, {})[var_key] = full
+        if not found and os.path.isdir(win_fonts):
+            for entry in os.listdir(win_fonts):
+                if entry.lower().endswith(".ttf"):
+                    full = os.path.join(win_fonts, entry)
+                    if os.path.isfile(full):
+                        found.setdefault("Liberation Sans", {})["regular"] = full
+                        break
         if found:
             return found
 

@@ -977,14 +977,34 @@ html, body {
   position: fixed;
   top: 66px;
   right: 20px;
+  max-width: min(460px, calc(100vw - 32px));
   background: var(--ink);
   color: #ffffff;
   font-size: 13px;
-  padding: 10px 16px;
+  padding: 10px 14px;
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-paper);
   z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   animation: fadeIn 0.2s ease;
+}
+
+.toast.toast-error {
+  background: var(--danger);
+}
+
+.toast-action {
+  color: #7dd3fc;
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.toast-action:hover {
+  color: #bae6fd;
 }
 
 @keyframes fadeIn {
@@ -996,6 +1016,15 @@ html, body {
 @media (max-width: 1400px) {
   .doc-filename {
     display: none !important;
+  }
+}
+
+@media (max-width: 1200px) {
+  .topbar {
+    height: auto;
+    min-height: 54px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
   }
 }
 
